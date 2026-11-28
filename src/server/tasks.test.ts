@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { text } from '../lib/i18n.ts';
 import { localDateISO } from '../lib/time.ts';
 import { app } from './app.ts';
-import { addTask, awardStarburst, checkIn, kidState, parentState, updateTask } from './data.ts';
+import { addTask, awardStarburst, checkIn, kidState, parentState, setTimezone, updateTask } from './data.ts';
 import { HttpError, PARENT_SESSION_COOKIE, PARENT_SESSION_SECONDS, sha256 } from './http.ts';
 import { createDb, ORIGIN, SECRET } from './testing.ts';
 
@@ -149,22 +149,24 @@ test('the daily count follows the family timezone and rolls to the next calendar
   const pago = localDateISO('Pacific/Pago_Pago', now);
   const kiritimati = localDateISO('Pacific/Kiritimati', now);
   assert.notEqual(pago, kiritimati);
-  sqlite.prepare(`UPDATE families SET timezone = 'Pacific/Pago_Pago' WHERE id = 'fam_demo'`).run();
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_brush', 'en')).already, false);
+  await setTimezone(env.DB, 'fam_demo', 'Pacific/Pago_Pago', 'en', now);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_brush', 'en', now)).already, false);
   assert.equal(storedDates(sqlite, 'task_brush')[0], pago);
-  sqlite.prepare(`UPDATE families SET timezone = 'Pacific/Kiritimati' WHERE id = 'fam_demo'`).run();
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_brush', 'en')).already, false);
+  await setTimezone(env.DB, 'fam_demo', 'Pacific/Kiritimati', 'en', now);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_brush', 'en', now)).already, false);
   assert.deepEqual(storedDates(sqlite, 'task_brush').sort(), [pago, kiritimati].sort());
   assert.equal(familyBalance(sqlite), 16);
+  assert.equal(resetCursor(sqlite), kiritimati);
 
-  sqlite.prepare(`UPDATE families SET timezone = 'Asia/Hong_Kong' WHERE id = 'fam_demo'`).run();
+  await setTimezone(env.DB, 'fam_demo', 'Asia/Hong_Kong', 'en', now);
   await updateTask(env.DB, 'fam_demo', 'task_eat', '自己吃饭', 2, 'en', 2);
-  const today = localDateISO('Asia/Hong_Kong');
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en')).already, false);
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en')).already, false);
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en')).already, true);
+  const today = localDateISO('Asia/Hong_Kong', now);
+  const eatAt = (seconds: number) => new Date(now.getTime() + seconds * 1000);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en', eatAt(1))).already, false);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en', eatAt(2))).already, false);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en', eatAt(3))).already, true);
   sqlite.prepare(`UPDATE checkins SET local_date = ? WHERE task_id = 'task_eat'`).run(previousDate(today));
-  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en')).already, false);
+  assert.equal((await checkIn(env.DB, 'fam_demo', 'chi_demo', 'task_eat', 'en', eatAt(4))).already, false);
   assert.equal(countCheckins(sqlite, 'task_eat', previousDate(today)), 2);
   assert.equal(countCheckins(sqlite, 'task_eat', today), 1);
   assert.equal(storedDates(sqlite, 'task_eat').at(-1), today);
@@ -321,6 +323,10 @@ test('HTTP check-in honors the cap, blocks child award, and does not undo', asyn
 
 function familyBalance(sqlite: DatabaseSync): number {
   return (sqlite.prepare(`SELECT star_balance AS n FROM families WHERE id = 'fam_demo'`).get() as { n: number }).n;
+}
+
+function resetCursor(sqlite: DatabaseSync): string | null {
+  return (sqlite.prepare(`SELECT star_reset_local_date AS d FROM families WHERE id = 'fam_demo'`).get() as { d: string | null }).d;
 }
 
 function countCheckins(sqlite: DatabaseSync, taskId: string, localDate?: string): number {

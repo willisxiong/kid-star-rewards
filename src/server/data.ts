@@ -2,6 +2,7 @@ import { text, type Locale } from '../lib/i18n';
 import { isTimeZone, localDateISO, localTimeHM } from '../lib/time';
 import type { CatalogTask, KidState, KidTask, ParentState, TaskKind } from '../lib/types';
 import type { D1Database, D1Result } from './d1';
+import { ensureDayRolled } from './day-roll';
 import { HttpError, nowIso } from './http';
 
 export type FamilyRow = {
@@ -68,11 +69,12 @@ async function familyOf(db: D1Database, familyId: string): Promise<FamilyRow> {
   return family;
 }
 
-export async function kidState(db: D1Database, familyId: string, childId: string): Promise<KidState> {
+export async function kidState(db: D1Database, familyId: string, childId: string, now = new Date()): Promise<KidState> {
+  await ensureDayRolled(db, familyId, now);
   const family = await familyOf(db, familyId);
   const child = await db.prepare('SELECT display_name FROM children WHERE id = ? AND family_id = ?').bind(childId, familyId).first<{ display_name: string }>();
   if (!child) throw new HttpError(401, 'bindRequired');
-  const localDate = localDateISO(family.timezone);
+  const localDate = localDateISO(family.timezone, now);
   const tasks = await db
     .prepare(
       `SELECT t.id, t.name, t.points, t.kind, t.daily_limit,
@@ -101,9 +103,16 @@ export async function kidState(db: D1Database, familyId: string, childId: string
   };
 }
 
-export async function parentState(db: D1Database, familyId: string, parentEmail: string, parentId: string): Promise<ParentState> {
+export async function parentState(
+  db: D1Database,
+  familyId: string,
+  parentEmail: string,
+  parentId: string,
+  now = new Date(),
+): Promise<ParentState> {
+  await ensureDayRolled(db, familyId, now);
   const family = await familyOf(db, familyId);
-  const localDate = localDateISO(family.timezone);
+  const localDate = localDateISO(family.timezone, now);
   const tasks = await db
     .prepare(
       `SELECT t.id, t.name, t.points, t.kind, t.daily_limit,
@@ -166,10 +175,30 @@ export async function writeLog(db: D1Database, familyId: string, message: string
     .run();
 }
 
-export async function setTimezone(db: D1Database, familyId: string, timezone: string, locale: Locale): Promise<void> {
+export async function setTimezone(
+  db: D1Database,
+  familyId: string,
+  timezone: string,
+  locale: Locale,
+  now = new Date(),
+): Promise<void> {
   if (!isTimeZone(timezone) || timezone.length > 64) throw new HttpError(400, 'timezoneInvalid');
-  await db.prepare('UPDATE families SET timezone = ? WHERE id = ?').bind(timezone, familyId).run();
-  await writeLog(db, familyId, text(locale).logTimezone(timezone));
+  const today = localDateISO(timezone, now);
+  // Move an already-initialized cursor onto the new zone's today. Do not clear
+  // the balance or reject redemptions; the next real midnight does that.
+  await db.batch([
+    db.prepare('UPDATE families SET timezone = ? WHERE id = ?').bind(timezone, familyId),
+    db
+      .prepare(
+        `UPDATE families
+         SET star_reset_local_date = ?
+         WHERE id = ? AND star_reset_local_date IS NOT NULL AND star_reset_local_date <> ?`,
+      )
+      .bind(today, familyId, today),
+    db
+      .prepare('INSERT INTO activity_log (id, family_id, message, created_at) VALUES (?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), familyId, text(locale).logTimezone(timezone), now.toISOString()),
+  ]);
 }
 
 function changes(result: D1Result | undefined): number {
@@ -209,9 +238,11 @@ export async function checkIn(
   childId: string,
   taskId: string,
   locale: Locale,
+  now = new Date(),
 ): Promise<{ already: boolean; points: number }> {
+  await ensureDayRolled(db, familyId, now);
   const family = await familyOf(db, familyId);
-  const localDate = localDateISO(family.timezone);
+  const localDate = localDateISO(family.timezone, now);
   const task = await db
     .prepare('SELECT id, name, points, kind, daily_limit FROM tasks WHERE id = ? AND family_id = ? AND active = 1')
     .bind(taskId, familyId)
@@ -220,7 +251,7 @@ export async function checkIn(
   if (task.kind === 'starburst') throw new HttpError(403, 'starburstParentOnly', 'starburst_parent_only');
   const limit = Number(task.daily_limit);
   const checkinId = crypto.randomUUID();
-  const createdAt = nowIso();
+  const createdAt = now.toISOString();
   const logged = text(locale).logCheckin(task.name, task.points);
   const results = await db.batch([
     db
@@ -254,7 +285,9 @@ export async function awardStarburst(
   parentId: string,
   taskId: string,
   locale: Locale,
+  now = new Date(),
 ): Promise<{ name: string; points: number }> {
+  await ensureDayRolled(db, familyId, now);
   const task = await db
     .prepare('SELECT id, name, points, kind FROM tasks WHERE id = ? AND family_id = ? AND active = 1')
     .bind(taskId, familyId)
@@ -268,7 +301,7 @@ export async function awardStarburst(
     .bind(task.id)
     .first<{ id: string }>();
   if (existing) throw new HttpError(409, 'alreadyAwarded', 'already_awarded');
-  const createdAt = nowIso();
+  const createdAt = now.toISOString();
   try {
     await db.batch([
       db
@@ -290,7 +323,14 @@ export async function awardStarburst(
   return { name: task.name, points: task.points };
 }
 
-export async function redeem(db: D1Database, familyId: string, rewardId: string, locale: Locale): Promise<{ name: string; cost: number }> {
+export async function redeem(
+  db: D1Database,
+  familyId: string,
+  rewardId: string,
+  locale: Locale,
+  now = new Date(),
+): Promise<{ name: string; cost: number }> {
+  await ensureDayRolled(db, familyId, now);
   const reward = await db
     .prepare('SELECT id, name, cost FROM rewards WHERE id = ? AND family_id = ? AND active = 1')
     .bind(rewardId, familyId)
@@ -302,7 +342,7 @@ export async function redeem(db: D1Database, familyId: string, rewardId: string,
     .run();
   if (!changes(taken)) throw new HttpError(400, 'needStars');
 
-  const createdAt = nowIso();
+  const createdAt = now.toISOString();
   try {
     await db.batch([
       db
@@ -329,17 +369,19 @@ export async function resolveRedemption(
   redemptionId: string,
   decision: 'approved' | 'rejected',
   locale: Locale,
+  now = new Date(),
 ): Promise<{ name: string; cost: number }> {
+  await ensureDayRolled(db, familyId, now);
   const row = await db
     .prepare('SELECT id, reward_name, cost, status FROM redemptions WHERE id = ? AND family_id = ?')
     .bind(redemptionId, familyId)
     .first<{ id: string; reward_name: string; cost: number; status: string }>();
   if (!row || row.status !== 'pending') throw new HttpError(409, 'alreadyResolved');
-  const resolvedAt = nowIso();
+  const resolvedAt = now.toISOString();
   const updated = await db
     .prepare(
       `UPDATE redemptions
-       SET status = ?, resolved_at = ?, resolved_by_parent_id = ?
+       SET status = ?, resolved_at = ?, resolved_by_parent_id = ?, resolution_source = 'parent'
        WHERE id = ? AND status = 'pending'`,
     )
     .bind(decision, resolvedAt, parentId, row.id)

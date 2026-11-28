@@ -58,11 +58,11 @@ function catalog(zh: boolean) {
     kidEntry: zh ? '儿童端' : 'Child',
     parentEntry: zh ? '家长端' : 'Parent',
     kidEntryNote: zh
-      ? '每日打卡加星。星爆任务由家长发放一次。兑换奖励会先冻结星星，等家长确认。'
-      : 'Check in each day for stars. A Star Burst is awarded once by a parent. Redeeming a reward freezes the stars until a parent confirms.',
+      ? '每日打卡加星。星爆任务由家长发放一次。兑换奖励会先冻结星星，等家长确认。星星在家庭时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；过了 0 点还没处理的申请会被拒绝，而且不会退星。'
+      : 'Check in each day for stars. A Star Burst is awarded once by a parent. Redeeming a reward freezes the stars until a parent confirms. Stars reset to 0 at midnight in the family time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars.',
     parentEntryNote: zh
-      ? '使用 Passkey 或登录链接。同意或拒绝兑换，发放星爆任务，管理任务和奖励。'
-      : 'Use a passkey or an email link. Approve or reject redemptions, award Star Bursts, and manage tasks and rewards.',
+      ? '使用 Passkey 或登录链接。同意或拒绝兑换，发放星爆任务，管理任务和奖励。家庭星星在所选时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；0 点仍待审核的兑换会自动拒绝且不退星。'
+      : 'Use a passkey or an email link. Approve or reject redemptions, award Star Bursts, and manage tasks and rewards. The family star balance resets to 0 at midnight in the selected time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars.',
     kidTitle: zh ? '/kid · 儿童星级奖励系统' : '/kid · Kid Star Rewards',
     parentTitle: zh ? '/parent · 儿童星级奖励系统' : '/parent · Kid Star Rewards',
     gateNote: zh
@@ -76,6 +76,12 @@ function catalog(zh: boolean) {
     signOutDevice: zh ? '退出此设备' : 'Sign out of this device',
     signOut: zh ? '退出' : 'Sign out',
     starsAvailable: zh ? '当前可用积分' : 'Stars you can use',
+    midnightResetKid: zh
+      ? '星星会在每天家庭时区的 0 点清零。想换奖励请在当天申请，并请家长尽快确认。过了 0 点，还没用掉的星星会消失（含已经发到余额里的星爆），还没处理的申请会被自动拒绝，而且不会退星。'
+      : 'Stars reset to 0 at midnight in your family\'s time zone. Redeem rewards the same day, and ask a parent to review them before midnight. After midnight, unused stars disappear, including Star Burst stars already added to the balance, and waiting redemptions are declined without returning stars.',
+    midnightResetParent: zh
+      ? '家庭总星星在每天所选时区的 0 点清零。当天未兑换的星星会消失（含已发放但未兑换的星爆）。0 点仍待审核的兑换会自动拒绝且不退星。'
+      : 'The family star balance resets at midnight in the time zone selected here. Unredeemed stars disappear, including Star Burst stars already added to the balance. Pending redemptions still waiting at midnight are declined, and those stars are not returned.',
     starUnit: zh ? '星' : 'stars',
     dailyTasks: zh ? '每日打卡任务' : 'Daily check-in',
     wishlist: zh ? '奖励心愿单' : 'Wish list',
@@ -267,6 +273,19 @@ export type ErrorKey = { [K in keyof Copy]: Copy[K] extends string ? K : never }
 
 export function text(locale: Locale): Copy {
   return catalog(locale === 'zh-CN');
+}
+
+/** One activity-log row: English first, Chinese below. Not the parent-reject copy. */
+export function dayRollLog(date: string, timeZone: string, stars: number, pending: number): string {
+  const english = `Day roll (${date}, ${timeZone}): cleared ${stars} stars and declined ${pending} pending redemption(s) with no refund.`;
+  const chinese = `换日重置（${date}，${timeZone}）：余额 ${stars} 星清零，自动拒绝 ${pending} 笔待审核兑换（不退星）。`;
+  return `${english}\n${chinese}`;
+}
+
+export function dayRollRejectLog(name: string, cost: number): string {
+  const english = `Day roll declined “${name}” (${cost} stars, no refund).`;
+  const chinese = `换日自动拒绝兑换「${name}」（${cost} 星，不退星）`;
+  return `${english}\n${chinese}`;
 }
 
 export function errorText(locale: Locale, key: string): string {

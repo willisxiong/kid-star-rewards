@@ -26,7 +26,7 @@ A daily task has a check-in count from 1 to 9 (default 1). Each check-in adds th
 
 ## Stack
 
-- Astro 5 with `@astrojs/cloudflare` on Cloudflare Workers and [static assets](https://developers.cloudflare.com/workers/static-assets/). The adapter writes the Worker to `dist/_worker.js/index.js`. Wrangler uploads `./dist` as assets and binds them as `ASSETS`.
+- Astro 5 with `@astrojs/cloudflare` on Cloudflare Workers and [static assets](https://developers.cloudflare.com/workers/static-assets/). The adapter writes the Astro Worker under `dist/_worker.js/`. `npm run build` then wraps that entry so `dist/_worker.js/index.js` forwards `fetch` and also exports `scheduled`. Wrangler uploads `./dist` as assets and binds them as `ASSETS`.
 - [Hono](https://hono.dev/) for `/api` and `/auth/verify`, mounted from `src/middleware.ts`
 - Cloudflare D1 binding `DB`
 
@@ -147,7 +147,8 @@ Then add tasks and rewards from `/parent`, or with SQL.
 
 ## Behavior notes
 
-- Redeem subtracts stars immediately and creates a pending redemption. Approve keeps them spent. Reject adds them back.
-- Check-ins use the family timezone, default `Asia/Hong_Kong`. The daily count resets on that calendar day. Star Burst awards do not reset.
-- Kid and parent poll `GET /api/kid/state` and `GET /api/parent/state`.
+- Redeem subtracts stars immediately and creates a pending redemption. A parent approve keeps them spent. A parent reject adds them back and sets `resolution_source` to `parent`. At midnight in the family time zone, the star balance returns to 0, including Star Burst stars already added. Pending redemptions requested before that midnight are declined with `resolution_source` `day_roll`, and those stars are not returned. Check-in rows and finished redemptions stay.
+- Check-ins use the family timezone, default `Asia/Hong_Kong`. The daily count resets by counting that calendar day. Rows are not deleted. A Star Burst stays one-time: after the balance resets, an awarded task does not come back and cannot be awarded again.
+- The first time `star_reset_local_date` is empty, it is set to today's local date and the balance is left alone. The first real reset is the next local midnight. Changing the time zone only moves later midnights. It does not clear the balance or decline pending redemptions.
+- Kid and parent poll `GET /api/kid/state` and `GET /api/parent/state`. A minute cron calls the same reset. Do not apply `migrations/0005_daily_star_reset.sql` to the remote or preview D1 database, and do not deploy the cron, until Willis says so. Preview and production share one database id.
 - The empty reward form says `Enter a valid reward name and a star cost.` in English and `请输入有效的奖励名称与所需星数` in Chinese. The task form keeps the task wording in that language.

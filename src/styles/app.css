@@ -398,6 +398,7 @@ select.lumi-input-custom { cursor: pointer; }
 
 .auth-stack { display: flex; flex-direction: column; gap: 10px; }
 .auth-note { margin: 0; font-size: 13px; color: var(--on-surface-variant); line-height: 1.5; }
+.reset-note { margin: 12px 0 0; }
 .auth-warn {
   margin: 0;
   background: #fff8f0;

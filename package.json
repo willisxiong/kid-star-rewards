@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/wrap-worker.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test src/lib/*.test.ts src/server/*.test.ts",

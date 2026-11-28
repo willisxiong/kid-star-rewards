@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   LANG_COOKIE,
   applyLanguageChoice,
+  dayRollLog,
+  dayRollRejectLog,
   htmlLang,
   isSessionCookieName,
   languageCookie,
@@ -98,4 +100,32 @@ test('daily check-in and Star Burst copy exists in both locales', () => {
   assert.notEqual(en.starburstWaiting, zh.starburstWaiting);
   assert.match(en.awardConfirm('Math prize', 50), /once/i);
   assert.match(zh.awardConfirm('数学竞赛一等奖', 50), /一次/);
+});
+
+test('midnight reset copy is bilingual and day-roll logs do not say stars were returned', () => {
+  const en = text('en');
+  const zh = text('zh-CN');
+  for (const copy of [en.midnightResetKid, en.midnightResetParent, en.kidEntryNote, en.parentEntryNote]) {
+    assert.match(copy, /midnight/i);
+    assert.match(copy, /Star Burst/);
+    assert.match(copy, /without returning|not returned/);
+  }
+  for (const copy of [zh.midnightResetKid, zh.midnightResetParent, zh.kidEntryNote, zh.parentEntryNote]) {
+    assert.match(copy, /0 点/);
+    assert.match(copy, /星爆/);
+    assert.match(copy, /不(?:会)?退星/);
+  }
+  assert.match(en.rejected, /stars are back/);
+  assert.match(zh.rejected, /已退回/);
+  const summary = dayRollLog('2026-11-29', 'Asia/Hong_Kong', 12, 1);
+  const declined = dayRollRejectLog('听一集故事', 5);
+  assert.equal(summary.split('\n')[0].startsWith('Day roll ('), true);
+  assert.match(summary.split('\n')[1], /^换日重置/);
+  assert.match(declined.split('\n')[0], /no refund/);
+  assert.match(declined.split('\n')[1], /不退星/);
+  for (const message of [summary, declined]) {
+    assert.equal(message.includes('返还'), false);
+    assert.equal(message.includes('returned'), false);
+    assert.equal(message.includes('退回'), false);
+  }
 });

@@ -12,6 +12,7 @@ export function createDb(extra: Partial<Env> = {}): { env: Env; sqlite: Database
   sqlite.exec(readFileSync(new URL('../../migrations/0002_seed_demo.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../../migrations/0003_passkeys.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../../migrations/0004_daily_checkin_and_starburst.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../../migrations/0005_daily_star_reset.sql', import.meta.url), 'utf8'));
   const env = {
     DB: new SqliteD1(sqlite),
     SESSION_SECRET: SECRET,

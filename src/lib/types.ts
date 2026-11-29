@@ -25,6 +25,26 @@ export type RewardItem = {
   cost: number;
 };
 
+export type DeductionItem = {
+  id: string;
+  name: string;
+  cost: number;
+};
+
+/** A deduction or the reversal that added those stars back. The child never receives the catalog. */
+export type DeductionEvent = {
+  id: string;
+  name: string;
+  cost: number;
+  note: string | null;
+  time: string;
+  createdAt: string;
+  localDate: string;
+  kind: 'deduction' | 'reversal';
+  undone: boolean;
+  reversalOf: string | null;
+};
+
 export type KidState = {
   balance: number;
   timezone: string;
@@ -32,6 +52,7 @@ export type KidState = {
   childName: string;
   tasks: KidTask[];
   rewards: RewardItem[];
+  deductions: DeductionEvent[];
 };
 
 export type PendingItem = {
@@ -56,6 +77,8 @@ export type ParentState = {
   pending: PendingItem[];
   tasks: CatalogTask[];
   rewards: RewardItem[];
+  deductionItems: DeductionItem[];
+  deductions: DeductionEvent[];
   logs: LogItem[];
   hasPasskeys: boolean;
   passkeyCount: number;

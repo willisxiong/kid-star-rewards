@@ -1,13 +1,16 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { errorText, localeFromCookieHeader, text, type Locale } from '../lib/i18n';
-import { normalizeEmail, normalizeFamilyCode, parseDailyLimit, parseName, parsePoints, parseTaskKind } from '../lib/validate';
+import { normalizeEmail, normalizeFamilyCode, parseDailyLimit, parseDeductionNote, parseName, parsePoints, parseTaskKind } from '../lib/validate';
 import type { AppEnv } from './context';
 import {
+  addDeductionItem,
   addReward,
   addTask,
+  archiveDeductionItem,
   awardStarburst,
   checkIn,
+  deductStars,
   disableReward,
   disableTask,
   kidState,
@@ -16,6 +19,8 @@ import {
   redeem,
   resolveRedemption,
   setTimezone,
+  undoDeduction,
+  updateDeductionItem,
   updateReward,
   updateTask,
   type SessionRow,
@@ -310,6 +315,83 @@ app.delete('/api/parent/tasks/:id', async (c) => {
   const locale = requestLocale(c);
   await disableTask(c.env.DB, session.family_id, c.req.param('id'), locale);
   return c.json({ ok: true, toast: text(locale).taskDisabled, state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!) });
+});
+
+app.post('/api/parent/deduction-items', async (c) => {
+  const session = await requireParentReady(c);
+  const body = await readBody(c);
+  const name = parseName(body.name);
+  const cost = parsePoints(body.cost);
+  if (!name || cost == null) throw new HttpError(400, 'deductionItemInvalid');
+  const locale = requestLocale(c);
+  await addDeductionItem(c.env.DB, session.family_id, name, cost, locale);
+  return c.json({
+    ok: true,
+    toast: text(locale).deductionItemAdded,
+    state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!),
+  });
+});
+
+app.patch('/api/parent/deduction-items/:id', async (c) => {
+  const session = await requireParentReady(c);
+  const body = await readBody(c);
+  const name = parseName(body.name);
+  const cost = parsePoints(body.cost);
+  if (!name || cost == null) throw new HttpError(400, 'deductionItemInvalid');
+  const locale = requestLocale(c);
+  await updateDeductionItem(c.env.DB, session.family_id, c.req.param('id'), name, cost, locale);
+  return c.json({
+    ok: true,
+    toast: text(locale).deductionItemUpdated,
+    state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!),
+  });
+});
+
+app.delete('/api/parent/deduction-items/:id', async (c) => {
+  const session = await requireParentReady(c);
+  const locale = requestLocale(c);
+  await archiveDeductionItem(c.env.DB, session.family_id, c.req.param('id'), locale);
+  return c.json({
+    ok: true,
+    toast: text(locale).deductionItemArchived,
+    state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!),
+  });
+});
+
+app.post('/api/parent/deductions', async (c) => {
+  const session = await requireParentReady(c);
+  const body = await readBody(c);
+  const itemId = typeof body.itemId === 'string' && body.itemId.trim() ? body.itemId.trim() : null;
+  const name = itemId ? null : parseName(body.name);
+  const cost = parsePoints(body.cost);
+  const note = parseDeductionNote(body.note);
+  if (note === undefined) throw new HttpError(400, 'deductionNoteInvalid');
+  if (cost == null || (!itemId && !name)) throw new HttpError(400, 'deductionItemInvalid');
+  const saveToCatalog = !itemId && (body.saveToCatalog === true || body.saveToCatalog === 'true' || body.saveToCatalog === 1);
+  const locale = requestLocale(c);
+  const result = await deductStars(
+    c.env.DB,
+    session.family_id,
+    session.parent_id!,
+    { itemId, name, cost, note, saveToCatalog },
+    locale,
+  );
+  return c.json({
+    ok: true,
+    toast: text(locale).deducted(result.cost),
+    state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!),
+  });
+});
+
+app.post('/api/parent/deductions/:id/undo', async (c) => {
+  const session = await requireParentReady(c);
+  const locale = requestLocale(c);
+  const result = await undoDeduction(c.env.DB, session.family_id, session.parent_id!, c.req.param('id'), locale);
+  return c.json({
+    ok: true,
+    toast: text(locale).deductionUndone(result.cost),
+    state: await parentState(c.env.DB, session.family_id, session.parent_email ?? '', session.parent_id!),
+  });
 });
 
 app.post('/api/parent/rewards', async (c) => {

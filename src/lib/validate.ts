@@ -17,6 +17,18 @@ export function parseDailyLimit(value: unknown): number | null {
   return parsePoints(value, 9);
 }
 
+/** Trimmed parent note on a deduction. Empty is null. Too long or not a string is invalid. */
+export const DEDUCTION_NOTE_LIMIT = 80;
+
+export function parseDeductionNote(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return undefined;
+  const note = value.replace(/[\r\n]+/g, ' ').trim();
+  if (!note) return null;
+  if (note.length > DEDUCTION_NOTE_LIMIT) return undefined;
+  return note;
+}
+
 export function parsePoints(value: unknown, max = 999): number | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
   if (!Number.isInteger(numeric) || numeric < 1 || numeric > max) return null;

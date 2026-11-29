@@ -97,7 +97,7 @@ const copy = text(locale);
             <span class="material-symbols-outlined fill" style="font-size: 16px; color: #f59e0b;">stars</span> {copy.starsAvailable}
           </div>
           <div class="balance-num">
-            <span id="balance">0</span>
+            <span class="hero-count" id="balance">0</span>
             <span class="balance-unit">{copy.starUnit}</span>
           </div>
         </div>
@@ -111,6 +111,27 @@ const copy = text(locale);
             {copy.pendingTitle} <span class="badge-count" id="pending-badge" hidden>0</span>
           </div>
           <div class="pending-list" id="pending-list"></div>
+        </div>
+        <div class="section">
+          <div class="section-title">
+            <span class="material-symbols-outlined" style="color: #de2d29;">remove_circle</span> {copy.deductTitle}
+          </div>
+          <div class="form-row">
+            <input type="text" id="deduct-item-name" class="lumi-input-custom" maxlength="40" placeholder={copy.itemNamePlaceholder} />
+            <input type="number" id="deduct-item-cost" class="lumi-input-custom" placeholder={copy.defaultStarsPlaceholder} min="1" max="999" step="1" />
+            <button class="action-btn danger" type="button" id="add-deduct-item">{copy.addDeductionItem}</button>
+          </div>
+          <div class="catalog-list" id="deduct-catalog"></div>
+          <div class="one-time-row">
+            <button class="action-btn linkish" type="button" id="one-time-deduct">{copy.oneTimeDeduction}</button>
+          </div>
+        </div>
+        <div class="section">
+          <div class="section-title">
+            <span class="material-symbols-outlined" style="color: #de2d29;">receipt_long</span> {copy.historyTitle}
+          </div>
+          <p class="quiet-hint">{copy.historyHint}</p>
+          <div class="history-list" id="deduct-history"></div>
         </div>
         <div class="section">
           <div class="section-title">
@@ -143,7 +164,7 @@ const copy = text(locale);
           </div>
           <div class="form-row">
             <input type="text" id="reward-name" class="lumi-input-custom" placeholder={copy.rewardNamePlaceholder} />
-            <input type="number" id="reward-cost" class="lumi-input-custom" placeholder={copy.rewardCostPlaceholder} min="1" />
+            <input type="number" id="reward-cost" class="lumi-input-custom" placeholder={copy.rewardCostPlaceholder} min="1" max="9999" />
             <button class="action-btn primary" type="button" id="add-reward">{copy.addReward}</button>
           </div>
           <div class="catalog-list" id="reward-catalog"></div>
@@ -154,6 +175,45 @@ const copy = text(locale);
           </div>
           <div class="log-list" id="log-list"></div>
         </div>
+      </div>
+    </div>
+  </div>
+  <div class="sheet-backdrop" id="deduct-sheet" role="presentation">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="deduct-sheet-title">
+      <h3 class="sheet-title" id="deduct-sheet-title"></h3>
+      <p class="sheet-item-name" id="deduct-sheet-item" hidden></p>
+      <div class="sheet-field" id="deduct-name-field" hidden>
+        <label for="deduct-name-input" id="deduct-name-label"></label>
+        <input id="deduct-name-input" class="lumi-input-custom" type="text" maxlength="40" autocomplete="off" />
+      </div>
+      <div class="sheet-field" id="deduct-cost-field">
+        <label for="deduct-cost-input" id="deduct-cost-label"></label>
+        <input id="deduct-cost-input" class="lumi-input-custom" type="number" min="1" max="999" step="1" inputmode="numeric" />
+      </div>
+      <div class="sheet-field" id="deduct-note-field">
+        <label for="deduct-note-input" id="deduct-note-label"></label>
+        <input id="deduct-note-input" class="lumi-input-custom" type="text" maxlength="80" autocomplete="off" />
+      </div>
+      <label class="check-row" id="deduct-save-row" hidden>
+        <input type="checkbox" id="deduct-save-catalog" />
+        <span id="deduct-save-label"></span>
+      </label>
+      <div class="balance-preview" id="deduct-preview" hidden>
+        <div class="balance-preview-row">
+          <span id="deduct-current-label"></span>
+          <strong id="deduct-current-value"></strong>
+        </div>
+        <div class="balance-preview-row">
+          <span id="deduct-next-label"></span>
+          <strong id="deduct-next-value"></strong>
+        </div>
+      </div>
+      <p class="sheet-note" id="deduct-short-note" hidden></p>
+      <p class="sheet-note" id="deduct-zero-note" hidden></p>
+      <p class="sheet-body-text" id="deduct-body" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="action-btn ghost" id="deduct-cancel"></button>
+        <button type="button" class="action-btn danger" id="deduct-confirm"></button>
       </div>
     </div>
   </div>

@@ -1,3 +1,12 @@
+/** Previous `YYYY-MM-DD` calendar day. Not a timezone conversion. */
+export function previousCalendarDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 export function localDateISO(timeZone: string, now = new Date()): string {
   const parts = zonedParts(timeZone, now);
   return `${parts.year}-${parts.month}-${parts.day}`;

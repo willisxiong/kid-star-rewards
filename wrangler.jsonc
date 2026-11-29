@@ -3,8 +3,9 @@
   "name": "kid-star-rewards",
   // @astrojs/cloudflare 12 emits dist/_worker.js/index.js. scripts/wrap-worker.mjs
   // replaces that file with a thin entry that forwards fetch and exports scheduled.
-  // The cron below is not live until this Worker is deployed. Do not deploy it,
-  // and do not apply migrations/0005 to remote or preview D1, until Willis confirms.
+  // The minute cron is already live with the midnight reset (PR #10). Do not change it.
+  // migrations/0006_parent_deductions.sql is committed only. Do not apply it to remote
+  // or preview D1 until Willis confirms. Production and preview share one database.
   "main": "./dist/_worker.js/index.js",
   "triggers": {
     "crons": ["* * * * *"]

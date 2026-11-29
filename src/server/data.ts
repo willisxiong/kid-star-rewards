@@ -1,6 +1,7 @@
 import { text, type Locale } from '../lib/i18n';
+import { DEDUCTION_NOTE_LIMIT } from '../lib/validate';
 import { isTimeZone, localDateISO, localTimeHM } from '../lib/time';
-import type { CatalogTask, KidState, KidTask, ParentState, TaskKind } from '../lib/types';
+import type { CatalogTask, DeductionEvent, DeductionItem, KidState, KidTask, ParentState, TaskKind } from '../lib/types';
 import type { D1Database, D1Result } from './d1';
 import { ensureDayRolled } from './day-roll';
 import { HttpError, nowIso } from './http';
@@ -43,6 +44,16 @@ type CatalogTaskRow = {
 type RewardRow = { id: string; name: string; cost: number };
 type PendingRow = { id: string; reward_name: string; cost: number; requested_at: string };
 type LogRow = { message: string; created_at: string };
+type DeductionRow = {
+  id: string;
+  item_name: string;
+  cost: number;
+  note: string | null;
+  local_date: string;
+  created_at: string;
+  undone_at: string | null;
+  reversal_of: string | null;
+};
 
 export async function loadSession(db: D1Database, tokenHash: string): Promise<SessionRow | null> {
   const row = await db
@@ -100,6 +111,7 @@ export async function kidState(db: D1Database, familyId: string, childId: string
     childName: child.display_name,
     tasks: (tasks.results ?? []).map((task) => toKidTask(task)),
     rewards: rewards.results ?? [],
+    deductions: await listDeductions(db, familyId, family.timezone),
   };
 }
 
@@ -127,6 +139,12 @@ export async function parentState(
     .prepare('SELECT id, name, cost FROM rewards WHERE family_id = ? AND active = 1 ORDER BY sort_order, created_at')
     .bind(familyId)
     .all<RewardRow>();
+  const deductionItems = await db
+    .prepare(
+      'SELECT id, name, cost FROM deduction_items WHERE family_id = ? AND active = 1 ORDER BY sort_order, created_at',
+    )
+    .bind(familyId)
+    .all<DeductionItem>();
   const pending = await db
     .prepare(
       `SELECT id, reward_name, cost, requested_at FROM redemptions
@@ -159,6 +177,8 @@ export async function parentState(
     })),
     tasks: (tasks.results ?? []).map((task) => toCatalogTask(task)),
     rewards: rewards.results ?? [],
+    deductionItems: deductionItems.results ?? [],
+    deductions: await listDeductions(db, familyId, family.timezone),
     logs: (logs.results ?? []).map((item) => ({
       text: item.message,
       time: localTimeHM(family.timezone, item.created_at),
@@ -396,7 +416,7 @@ export async function resolveRedemption(
   return { name: row.reward_name, cost: row.cost };
 }
 
-async function nextSort(db: D1Database, table: 'tasks' | 'rewards', familyId: string): Promise<number> {
+async function nextSort(db: D1Database, table: 'tasks' | 'rewards' | 'deduction_items', familyId: string): Promise<number> {
   const row = await db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS n FROM ${table} WHERE family_id = ?`).bind(familyId).first<{ n: number }>();
   return Number(row?.n ?? 0) + 1;
 }
@@ -505,4 +525,317 @@ export async function disableReward(db: D1Database, familyId: string, rewardId: 
   await db.prepare('UPDATE rewards SET active = 0 WHERE id = ?').bind(rewardId).run();
   await writeLog(db, familyId, text(locale).logRewardDisabled(reward.name));
   return reward.name;
+}
+
+const DEDUCTION_HISTORY_LIMIT = 100;
+
+async function listDeductions(db: D1Database, familyId: string, timezone: string): Promise<DeductionEvent[]> {
+  const rows = await db
+    .prepare(
+      `SELECT id, item_name, cost, note, local_date, created_at, undone_at, reversal_of
+       FROM deductions
+       WHERE family_id = ?
+       ORDER BY created_at DESC, rowid DESC
+       LIMIT ?`,
+    )
+    .bind(familyId, DEDUCTION_HISTORY_LIMIT)
+    .all<DeductionRow>();
+  return (rows.results ?? []).map((row) => ({
+    id: row.id,
+    name: row.item_name,
+    cost: row.cost,
+    note: row.note,
+    time: localTimeHM(timezone, row.created_at),
+    createdAt: row.created_at,
+    localDate: row.local_date,
+    kind: row.reversal_of ? 'reversal' : 'deduction',
+    undone: row.undone_at != null,
+    reversalOf: row.reversal_of,
+  }));
+}
+
+async function requireChild(db: D1Database, familyId: string): Promise<string> {
+  const child = await db.prepare('SELECT id FROM children WHERE family_id = ?').bind(familyId).first<{ id: string }>();
+  if (!child) throw new HttpError(400, 'noChild');
+  return child.id;
+}
+
+export async function addDeductionItem(
+  db: D1Database,
+  familyId: string,
+  name: string,
+  cost: number,
+  locale: Locale,
+): Promise<void> {
+  const createdAt = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO deduction_items (id, family_id, name, cost, active, sort_order, created_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+    .bind(crypto.randomUUID(), familyId, name, cost, await nextSort(db, 'deduction_items', familyId), createdAt)
+    .run();
+  await writeLog(db, familyId, text(locale).logDeductionItemAdded(name, cost), createdAt);
+}
+
+export async function updateDeductionItem(
+  db: D1Database,
+  familyId: string,
+  itemId: string,
+  name: string,
+  cost: number,
+  locale: Locale,
+): Promise<void> {
+  const updated = await db
+    .prepare('UPDATE deduction_items SET name = ?, cost = ? WHERE id = ? AND family_id = ? AND active = 1')
+    .bind(name, cost, itemId, familyId)
+    .run();
+  if (!changes(updated)) throw new HttpError(404, 'deductionItemMissing');
+  await writeLog(db, familyId, text(locale).logDeductionItemUpdated(name, cost));
+}
+
+export async function archiveDeductionItem(db: D1Database, familyId: string, itemId: string, locale: Locale): Promise<string> {
+  const item = await db
+    .prepare('SELECT name FROM deduction_items WHERE id = ? AND family_id = ? AND active = 1')
+    .bind(itemId, familyId)
+    .first<{ name: string }>();
+  if (!item) throw new HttpError(404, 'deductionItemMissing');
+  await db.prepare('UPDATE deduction_items SET active = 0 WHERE id = ? AND family_id = ?').bind(itemId, familyId).run();
+  await writeLog(db, familyId, text(locale).logDeductionItemArchived(item.name));
+  return item.name;
+}
+
+export type DeductInput = {
+  itemId: string | null;
+  name: string | null;
+  cost: number;
+  note: string | null;
+  saveToCatalog: boolean;
+};
+
+/**
+ * Deduct stars after the day roll, in one batch: conditional insert, conditional
+ * decrement (star_balance >= cost), and the activity log. Insufficient balance
+ * writes nothing. This does not follow redeem's deduct-then-insert window.
+ */
+export async function deductStars(
+  db: D1Database,
+  familyId: string,
+  parentId: string,
+  input: DeductInput,
+  locale: Locale,
+  now = new Date(),
+): Promise<{ name: string; cost: number }> {
+  await ensureDayRolled(db, familyId, now);
+  const family = await familyOf(db, familyId);
+  const localDate = localDateISO(family.timezone, now);
+  const childId = await requireChild(db, familyId);
+  const createdAt = now.toISOString();
+  const deductionId = crypto.randomUUID();
+  let snapshotName = input.name ?? '';
+  if (input.itemId) {
+    const item = await db
+      .prepare('SELECT name FROM deduction_items WHERE id = ? AND family_id = ? AND active = 1')
+      .bind(input.itemId, familyId)
+      .first<{ name: string }>();
+    if (!item) throw new HttpError(404, 'deductionItemMissing');
+    snapshotName = item.name;
+  } else if (!snapshotName) {
+    throw new HttpError(400, 'deductionItemInvalid');
+  }
+
+  let note = input.note;
+  if (typeof note === 'string') {
+    note = note.replace(/[\r\n]+/g, ' ').trim();
+    if (!note) note = null;
+  }
+  if (note && note.length > DEDUCTION_NOTE_LIMIT) throw new HttpError(400, 'deductionNoteInvalid');
+  const copy = text(locale);
+  const statements = [];
+  let deductionIndex = 0;
+  let savedItemId: string | null = null;
+  if (!input.itemId && input.saveToCatalog) {
+    savedItemId = crypto.randomUUID();
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO deduction_items (id, family_id, name, cost, active, sort_order, created_at)
+           SELECT ?, id, ?, ?, 1, ?, ?
+           FROM families
+           WHERE id = ? AND star_balance >= ?`,
+        )
+        .bind(savedItemId, snapshotName, input.cost, await nextSort(db, 'deduction_items', familyId), createdAt, familyId, input.cost),
+    );
+    deductionIndex = 1;
+  }
+  if (input.itemId) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO deductions (
+             id, family_id, item_id, item_name, cost, note, child_id, parent_id, local_date, created_at
+           )
+           SELECT ?, i.family_id, i.id, i.name, ?, ?, ?, ?, ?, ?
+           FROM deduction_items i
+           JOIN families f ON f.id = i.family_id
+           WHERE i.id = ? AND i.family_id = ? AND i.active = 1 AND f.star_balance >= ?`,
+        )
+        .bind(
+          deductionId,
+          input.cost,
+          note,
+          childId,
+          parentId,
+          localDate,
+          createdAt,
+          input.itemId,
+          familyId,
+          input.cost,
+        ),
+    );
+  } else {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO deductions (
+             id, family_id, item_id, item_name, cost, note, child_id, parent_id, local_date, created_at
+           )
+           SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?
+           FROM families
+           WHERE id = ? AND star_balance >= ?`,
+        )
+        .bind(
+          deductionId,
+          savedItemId,
+          snapshotName,
+          input.cost,
+          note,
+          childId,
+          parentId,
+          localDate,
+          createdAt,
+          familyId,
+          input.cost,
+        ),
+    );
+  }
+  statements.push(
+    db
+      .prepare(
+        `UPDATE families
+         SET star_balance = star_balance - (SELECT cost FROM deductions WHERE id = ?)
+         WHERE id = ?
+           AND EXISTS (SELECT 1 FROM deductions WHERE id = ?)
+           AND star_balance >= (SELECT cost FROM deductions WHERE id = ?)`,
+      )
+      .bind(deductionId, familyId, deductionId, deductionId),
+  );
+  if (savedItemId) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO activity_log (id, family_id, message, created_at)
+           SELECT ?, ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM deduction_items WHERE id = ?)`,
+        )
+        .bind(crypto.randomUUID(), familyId, copy.logDeductionItemAdded(snapshotName, input.cost), createdAt, savedItemId),
+    );
+  }
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO activity_log (id, family_id, message, created_at)
+         SELECT ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM deductions WHERE id = ?)`,
+      )
+      .bind(crypto.randomUUID(), familyId, copy.logDeducted(snapshotName, input.cost), createdAt, deductionId),
+  );
+  const results = await db.batch(statements);
+  if (!changes(results[deductionIndex])) {
+    if (input.itemId) {
+      const still = await db
+        .prepare('SELECT active FROM deduction_items WHERE id = ? AND family_id = ?')
+        .bind(input.itemId, familyId)
+        .first<{ active: number }>();
+      if (!still || Number(still.active) !== 1) throw new HttpError(404, 'deductionItemMissing');
+    }
+    throw new HttpError(400, 'deductNeedStars');
+  }
+  return { name: snapshotName, cost: input.cost };
+}
+
+/** Same-day undo: mark the original, insert a reversal row, and add the stars back in one batch. */
+export async function undoDeduction(
+  db: D1Database,
+  familyId: string,
+  parentId: string,
+  deductionId: string,
+  locale: Locale,
+  now = new Date(),
+): Promise<{ name: string; cost: number }> {
+  await ensureDayRolled(db, familyId, now);
+  const family = await familyOf(db, familyId);
+  const today = localDateISO(family.timezone, now);
+  const row = await db
+    .prepare(
+      `SELECT id, item_name, cost, local_date, undone_at, reversal_of
+       FROM deductions WHERE id = ? AND family_id = ?`,
+    )
+    .bind(deductionId, familyId)
+    .first<{
+      id: string;
+      item_name: string;
+      cost: number;
+      local_date: string;
+      undone_at: string | null;
+      reversal_of: string | null;
+    }>();
+  if (!row || row.reversal_of) throw new HttpError(404, 'deductionMissing');
+  if (row.undone_at) throw new HttpError(409, 'deductionAlreadyUndone');
+  if (row.local_date !== today) throw new HttpError(409, 'deductionUndoClosed');
+
+  const undoneAt = now.toISOString();
+  const reversalId = crypto.randomUUID();
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE deductions
+         SET undone_at = ?, undone_by_parent_id = ?
+         WHERE id = ? AND family_id = ? AND local_date = ? AND undone_at IS NULL AND reversal_of IS NULL`,
+      )
+      .bind(undoneAt, parentId, row.id, familyId, today),
+    db
+      .prepare(
+        `INSERT INTO deductions (
+           id, family_id, item_id, item_name, cost, note, child_id, parent_id, local_date, created_at, reversal_of
+         )
+         SELECT ?, family_id, item_id, item_name, cost, NULL, child_id, ?, local_date, ?, ?
+         FROM deductions
+         WHERE id = ? AND undone_at = ? AND reversal_of IS NULL`,
+      )
+      .bind(reversalId, parentId, undoneAt, row.id, row.id, undoneAt),
+    db
+      .prepare(
+        `UPDATE families
+         SET star_balance = star_balance + (SELECT cost FROM deductions WHERE id = ?)
+         WHERE id = ? AND EXISTS (SELECT 1 FROM deductions WHERE id = ? AND reversal_of = ?)`,
+      )
+      .bind(reversalId, familyId, reversalId, row.id),
+    db
+      .prepare(
+        `INSERT INTO activity_log (id, family_id, message, created_at)
+         SELECT ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM deductions WHERE id = ? AND reversal_of = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        familyId,
+        text(locale).logDeductionUndone(row.item_name, row.cost),
+        undoneAt,
+        reversalId,
+        row.id,
+      ),
+  ]);
+  if (!changes(results[0]) || !changes(results[1])) throw new HttpError(409, 'deductionAlreadyUndone');
+  return { name: row.item_name, cost: row.cost };
 }

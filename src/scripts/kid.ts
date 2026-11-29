@@ -1,8 +1,11 @@
+import { selectDeductBanner } from '../lib/deduct-banner';
 import { currentLocale, text } from '../lib/i18n';
-import type { KidState, KidTask, RewardItem } from '../lib/types';
+import { previousCalendarDate } from '../lib/time';
+import type { DeductionEvent, KidState, KidTask, RewardItem } from '../lib/types';
 import { api, icon, showToast } from './api';
 
 const POLL_MS = 4000;
+const DISMISS_KEY = 'ks-deduct-dismissed';
 
 export function bootKid(initial: KidState | null): void {
   const boot = document.getElementById('boot');
@@ -15,6 +18,9 @@ export function bootKid(initial: KidState | null): void {
   let busy = false;
   let epoch = 0;
   let fingerprint = '';
+  let latest: KidState | null = null;
+  let shownBalance: number | null = null;
+  let bannerId: string | null = null;
 
   const ui = () => text(currentLocale());
   const params = new URLSearchParams(location.search);
@@ -50,13 +56,98 @@ export function bootKid(initial: KidState | null): void {
     boot.hidden = true;
     gate.hidden = true;
     app.hidden = false;
-    const balance = document.getElementById('balance');
+    latest = state;
+    paintBalance(state.balance);
     const childName = document.getElementById('child-name');
-    if (balance) balance.textContent = String(state.balance);
     if (childName) childName.textContent = state.childName;
+    renderBanner(state);
+    renderDeductions(state);
     renderTasks(state);
     renderRewards(state);
     polling = true;
+  };
+
+  const paintBalance = (balance: number) => {
+    const node = document.getElementById('balance');
+    if (!node) return;
+    if (shownBalance !== null && shownBalance !== balance) {
+      node.classList.remove('is-down', 'is-up');
+      node.classList.add(balance < shownBalance ? 'is-down' : 'is-up');
+      window.setTimeout(() => node.classList.remove('is-down', 'is-up'), 1200);
+    }
+    node.textContent = String(balance);
+    shownBalance = balance;
+  };
+
+  const renderBanner = (state: KidState) => {
+    const banner = document.getElementById('deduct-banner');
+    const message = document.getElementById('deduct-banner-text');
+    const mark = document.getElementById('deduct-banner-icon');
+    const button = document.getElementById('deduct-dismiss');
+    if (!banner || !message || !mark || !button) return;
+    const event = selectDeductBanner(state.deductions ?? [], state.localDate, readDismissed());
+    if (!event) {
+      banner.hidden = true;
+      banner.classList.remove('is-undo');
+      bannerId = null;
+      return;
+    }
+    banner.hidden = false;
+    bannerId = event.id;
+    const addedBack = event.kind === 'reversal';
+    banner.classList.toggle('is-undo', addedBack);
+    mark.textContent = addedBack ? 'add_circle' : 'info';
+    message.textContent = addedBack
+      ? ui().bannerUndo(event.cost, state.balance)
+      : ui().bannerDeduct(event.name, event.cost, state.balance);
+    button.textContent = ui().dismissBanner;
+  };
+
+  const renderDeductions = (state: KidState) => {
+    const todaySection = document.getElementById('today-deduct-section');
+    const todayList = document.getElementById('today-deduct-list');
+    const earlierSection = document.getElementById('earlier-deduct-section');
+    const earlierList = document.getElementById('earlier-deduct-list');
+    if (!todaySection || !todayList || !earlierSection || !earlierList) return;
+    const records = (state.deductions ?? []).filter((event) => event.kind === 'deduction');
+    const today = records.filter((event) => event.localDate === state.localDate);
+    const earlier = records.filter((event) => event.localDate !== state.localDate);
+    todayList.replaceChildren();
+    earlierList.replaceChildren();
+    todaySection.hidden = today.length === 0;
+    earlierSection.hidden = earlier.length === 0;
+    for (const event of today) todayList.append(deductionCard(event, state.localDate));
+    for (const event of earlier) earlierList.append(deductionCard(event, state.localDate));
+  };
+
+  const deductionCard = (event: DeductionEvent, today: string) => {
+    const card = document.createElement('div');
+    card.className = `item-card deduct-event${event.undone ? ' is-undone' : ''}`;
+    const info = document.createElement('div');
+    info.className = 'item-info';
+    const name = document.createElement('span');
+    name.className = 'item-name';
+    name.textContent = event.name;
+    const points = document.createElement('span');
+    points.className = 'item-points';
+    const when = deductionWhen(event, today);
+    points.textContent = event.undone ? `${ui().starsAddedBack} · ${when}` : `${ui().minusStars(event.cost)} · ${when}`;
+    if (!event.undone) points.classList.add('is-deduct');
+    info.append(name, points);
+    if (event.note && !event.undone) {
+      const note = document.createElement('span');
+      note.className = 'event-note';
+      note.textContent = ui().notePrefix(event.note);
+      info.append(note);
+    }
+    card.append(info);
+    return card;
+  };
+
+  const deductionWhen = (event: DeductionEvent, today: string) => {
+    if (event.localDate === today) return event.time;
+    if (event.localDate === previousCalendarDate(today)) return ui().yesterdayTime(event.time);
+    return `${event.localDate} ${event.time}`;
   };
 
   const refresh = async () => {
@@ -233,6 +324,13 @@ export function bootKid(initial: KidState | null): void {
     if (result.data.state) showState(result.data.state);
   };
 
+  document.getElementById('deduct-dismiss')?.addEventListener('click', () => {
+    if (!bannerId) return;
+    rememberDismissed(bannerId);
+    bannerId = null;
+    if (latest) render(latest);
+  });
+
   document.getElementById('logout')?.addEventListener('click', async () => {
     epoch += 1;
     await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ role: 'child' }) });
@@ -250,6 +348,23 @@ export function bootKid(initial: KidState | null): void {
 
   if (initial) showState(initial);
   void refresh();
+}
+
+function readDismissed(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISMISS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDismissed(id: string): void {
+  const ids = readDismissed();
+  ids.add(id);
+  localStorage.setItem(DISMISS_KEY, JSON.stringify([...ids].slice(-200)));
 }
 
 function empty(text: string): HTMLDivElement {

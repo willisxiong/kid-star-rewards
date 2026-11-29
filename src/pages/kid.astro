@@ -77,14 +77,37 @@ async function loadKidBoot(): Promise<{ state: KidState | null; showGate: boolea
             <span class="material-symbols-outlined fill" style="font-size: 16px; color: #f59e0b;">stars</span> {copy.starsAvailable}
           </div>
           <div class="balance-num">
-            <span id="balance">{boot.state?.balance ?? 0}</span>
+            <span class="hero-count" id="balance">{boot.state?.balance ?? 0}</span>
             <span class="balance-unit">{copy.starUnit}</span>
           </div>
         </div>
         <span class="material-symbols-outlined star-hero-icon">star</span>
       </div>
+      <div class="deduct-banner" id="deduct-banner" role="status" hidden>
+        <span class="material-symbols-outlined deduct-banner-icon" id="deduct-banner-icon">info</span>
+        <div class="deduct-banner-body">
+          <p id="deduct-banner-text"></p>
+        </div>
+        <button type="button" class="action-btn ghost" id="deduct-dismiss">{copy.dismissBanner}</button>
+      </div>
       <p class="auth-note reset-note" id="balance-reset-note">{copy.midnightResetKid}</p>
       <div class="view-col">
+        <div class="section" id="today-deduct-section" hidden>
+          <div class="section-title">
+            <span class="material-symbols-outlined" style="color: #de2d29;">star</span> {copy.todayDeductions}
+          </div>
+          <div class="catalog-list" id="today-deduct-list"></div>
+        </div>
+        <div class="section" id="earlier-deduct-section" hidden>
+          <details class="earlier-block" id="earlier-deduct-block">
+            <summary>
+              <span class="material-symbols-outlined chevron">expand_more</span>
+              {copy.earlierDeductions}
+            </summary>
+            <p class="quiet-hint">{copy.earlierHint}</p>
+            <div class="earlier-list" id="earlier-deduct-list"></div>
+          </details>
+        </div>
         <div class="section">
           <div class="section-title">
             <span class="material-symbols-outlined" style="color: #3186ff;">task_alt</span> {copy.dailyTasks}

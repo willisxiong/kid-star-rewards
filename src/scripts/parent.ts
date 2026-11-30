@@ -2,6 +2,7 @@ import { currentLocale, text } from '../lib/i18n';
 import type { CatalogTask, ParentState, PasskeyItem, TaskKind } from '../lib/types';
 import { parseDailyLimit, parseName, parsePoints } from '../lib/validate';
 import { api, showToast } from './api';
+import { mountParentDeductions } from './parent-deduct';
 import { authenticateWithPasskey, browserSupportsPasskey, registerPasskey } from './passkey-client';
 
 const POLL_MS = 4000;
@@ -44,6 +45,7 @@ export function bootParent(): void {
   let busy = false;
   let editing: EditTarget = null;
   let fingerprint = '';
+  let renderDeductions: (state: ParentState) => void = () => {};
   const params = new URLSearchParams(location.search);
   if (params.get('link') === 'invalid') showToast(ui().linkInvalid);
 
@@ -84,6 +86,7 @@ export function bootParent(): void {
     fillTimezones(state.timezone);
     renderPending(state);
     renderCatalog(state);
+    renderDeductions(state);
     renderLogs(state);
     polling = true;
   };
@@ -246,6 +249,8 @@ export function bootParent(): void {
     if (result.data.state) showState(result.data.state);
     else if (result.status === 401) showGate();
   };
+
+  renderDeductions = mountParentDeductions(mutate).render;
 
   const clearEdit = (kind: 'task' | 'reward') => {
     if (editing?.kind === kind) editing = null;

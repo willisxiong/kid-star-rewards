@@ -58,11 +58,11 @@ function catalog(zh: boolean) {
     kidEntry: zh ? '儿童端' : 'Child',
     parentEntry: zh ? '家长端' : 'Parent',
     kidEntryNote: zh
-      ? '每日打卡加星。星爆任务由家长发放一次。兑换奖励会先冻结星星，等家长确认。星星在家庭时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；过了 0 点还没处理的申请会被拒绝，而且不会退星。'
-      : 'Check in each day for stars. A Star Burst is awarded once by a parent. Redeeming a reward freezes the stars until a parent confirms. Stars reset to 0 at midnight in the family time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars.',
+      ? '每日打卡加星。星爆任务由家长发放一次。兑换奖励会先冻结星星，等家长确认。星星在家庭时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；过了 0 点还没处理的申请会被拒绝，而且不会退星。家长也可以扣星。孩子只看到已经发生的记录，看不到扣分目录。'
+      : 'Check in each day for stars. A Star Burst is awarded once by a parent. Redeeming a reward freezes the stars until a parent confirms. Stars reset to 0 at midnight in the family time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars. A parent may deduct stars. The child sees what happened, not a list of possible deductions.',
     parentEntryNote: zh
-      ? '使用 Passkey 或登录链接。同意或拒绝兑换，发放星爆任务，管理任务和奖励。家庭星星在所选时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；0 点仍待审核的兑换会自动拒绝且不退星。'
-      : 'Use a passkey or an email link. Approve or reject redemptions, award Star Bursts, and manage tasks and rewards. The family star balance resets to 0 at midnight in the selected time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars.',
+      ? '使用 Passkey 或登录链接。同意或拒绝兑换，发放星爆任务，管理任务和奖励。家庭星星在所选时区每天 0 点清零，未兑换的星星会消失（含已发放的星爆）；0 点仍待审核的兑换会自动拒绝且不退星。家长可以从目录扣星，也可以一次性扣星，并在当天 0 点前撤销。'
+      : 'Use a passkey or an email link. Approve or reject redemptions, award Star Bursts, and manage tasks and rewards. The family star balance resets to 0 at midnight in the selected time zone. Unused stars disappear, including awarded Star Burst stars, and pending redemptions still waiting at midnight are declined without returning stars. Parents can deduct stars from a catalog or as a one-time event, and can undo a deduction from the same local day before midnight.',
     kidTitle: zh ? '/kid · 儿童星级奖励系统' : '/kid · Kid Star Rewards',
     parentTitle: zh ? '/parent · 儿童星级奖励系统' : '/parent · Kid Star Rewards',
     gateNote: zh
@@ -152,7 +152,7 @@ function catalog(zh: boolean) {
       zh ? `已发放「${name}」(+${points} 星)` : `Awarded “${name}” (+${points} ${points === 1 ? 'star' : 'stars'}).`,
     addRewardSection: zh ? '自定义新增奖励' : 'Add a reward',
     rewardNamePlaceholder: zh ? '奖励名称 (例: 去游乐园)' : 'Reward name (e.g. a trip to the park)',
-    rewardCostPlaceholder: zh ? '所需星数' : 'Stars required',
+    rewardCostPlaceholder: zh ? '所需星数' : 'Stars',
     addReward: zh ? '添加奖励' : 'Add reward',
     logSection: zh ? '系统的操作日志' : 'Activity log',
     saveChanges: zh ? '保存修改' : 'Save changes',
@@ -230,6 +230,13 @@ function catalog(zh: boolean) {
     challengeExpired: zh ? '挑战已过期' : 'This challenge has expired.',
     challengeInvalid: zh ? '挑战无效' : 'This challenge is not valid.',
     familyMissing: zh ? '家庭不存在' : 'That family could not be found.',
+    deductionItemInvalid: zh ? '请输入有效的事项名称与星数。' : 'Enter a valid item name and a star amount.',
+    deductionItemMissing: zh ? '找不到这个扣分事项。' : 'That deduct item could not be found.',
+    deductionMissing: zh ? '找不到这条扣分记录。' : 'That deduction could not be found.',
+    deductionAlreadyUndone: zh ? '这次扣分已经撤销过了。' : 'This deduction was already undone.',
+    deductionUndoClosed: zh ? '日切之后不能撤销这次扣分。' : 'This deduction can’t be undone after the day reset.',
+    deductNeedStars: zh ? '当前星星不够，无法扣分。' : 'Not enough stars to deduct.',
+    deductionNoteInvalid: zh ? '备注请控制在 80 个字以内。' : 'The note must be 80 characters or fewer.',
     taskMissing: zh ? '任务不存在' : 'That task could not be found.',
     rewardMissing: zh ? '奖励不存在' : 'That reward could not be found.',
     alreadyResolved: zh ? '这条申请已经处理过了' : 'This request has already been handled.',
@@ -265,6 +272,84 @@ function catalog(zh: boolean) {
     logRewardUpdated: (name: string, cost: number) =>
       zh ? `更新兑换奖励「${name}」(${cost} 星)` : `Updated reward “${name}” (${stars(cost)}).`,
     logRewardDisabled: (name: string) => (zh ? `停用兑换奖励「${name}」` : `Turned off reward “${name}”.`),
+    deductTitle: zh ? '扣分事项' : 'Deduct stars',
+    catalogEmpty: zh
+      ? '还没有扣分事项。可以先添加可重复使用的事项，或发起一次性扣分。'
+      : 'No deduct items yet. Add one you can reuse, or make a one-time deduction.',
+    itemNamePlaceholder: zh ? '事项名称（例：还没把玩具收好）' : 'Item name (e.g. Toys not put away)',
+    defaultStarsPlaceholder: zh ? '默认星数' : 'Stars',
+    addDeductionItem: zh ? '添加事项' : 'Add item',
+    oneTimeDeduction: zh ? '一次性扣分' : 'One-time deduction',
+    oneTimeNamePlaceholder: zh ? '这次因为什么？' : 'What is this for?',
+    deduct: zh ? '扣分' : 'Deduct',
+    archive: zh ? '归档' : 'Archive',
+    defaultMinus: (cost: number) => (zh ? `默认 −${cost} 星` : `Default −${cost} ${cost === 1 ? 'star' : 'stars'}`),
+    minusStars: (cost: number) => (zh ? `−${cost} 星` : `−${cost} ${cost === 1 ? 'star' : 'stars'}`),
+    plusBackLine: (cost: number) => (zh ? `+${cost} 星已加回` : `+${cost} ${cost === 1 ? 'star' : 'stars'} added back`),
+    confirmDeductTitle: zh ? '确认扣分' : 'Confirm deduction',
+    starsToDeduct: zh ? '扣减星数' : 'Stars to deduct',
+    noteOptional: zh ? '备注（选填）' : 'Optional note',
+    notePlaceholder: zh ? '写给孩子的一句温和说明' : 'A short, kind note for your child',
+    currentBalance: zh ? '当前余额' : 'Current balance',
+    resultingBalance: zh ? '扣后余额' : 'New balance',
+    deductShort: (need: number, balance: number) =>
+      zh
+        ? `星星不够。这次需要 ${need} 颗，当前只有 ${balance} 颗。`
+        : `Not enough stars. This deduction needs ${need}, and the balance is ${balance}.`,
+    deductZero: zh ? '当前已经是 0 颗星，这次不会有变化。' : 'The balance is already 0, so nothing will change.',
+    cancel: zh ? '取消' : 'Cancel',
+    confirmDeduct: zh ? '确认扣分' : 'Confirm deduct',
+    saveToCatalog: zh ? '同时保存到事项目录' : 'Also save to catalog',
+    historyTitle: zh ? '扣分记录' : 'Deduction history',
+    historyHint: zh
+      ? '日切后，扣分记录和事项目录都会保留，只有星星余额会清零。撤销仅限当天、日切之前。'
+      : 'Records and the catalog stay after midnight. Only the star balance resets to 0. Undo is only for today, before that reset.',
+    historyEmpty: zh ? '还没有扣分记录。' : 'No deduction records yet.',
+    statusApplied: zh ? '已扣分' : 'Applied',
+    statusUndone: zh ? '已撤销' : 'Undone',
+    statusLocked: zh ? '日切后不可撤销' : 'Can’t undo after reset',
+    statusReversal: zh ? '已加回' : 'Reversal',
+    undo: zh ? '撤销' : 'Undo',
+    undoTitle: zh ? '撤销这次扣分？' : 'Undo this deduction?',
+    undoBody: (cost: number) =>
+      zh
+        ? `将把 ${cost} 颗星加回当前余额。原记录会保留，撤销本身也会记一笔。`
+        : `This will add ${cost} ${cost === 1 ? 'star' : 'stars'} back to the current balance. The original record stays, and the undo is logged.`,
+    confirmUndo: zh ? '确认撤销' : 'Undo deduction',
+    editDeductTitle: zh ? '编辑扣分事项' : 'Edit deduct item',
+    archiveTitle: zh ? '归档这个事项？' : 'Archive this item?',
+    archiveBody: zh ? '它会从扣分列表中隐藏。已有记录仍会保留这个名称。' : 'It will leave the apply list. Past records keep this name.',
+    confirmArchive: zh ? '确认归档' : 'Archive',
+    deducted: (cost: number) => (zh ? `已扣除 ${cost} 颗星` : `Deducted ${cost} ${cost === 1 ? 'star' : 'stars'}.`),
+    deductionUndone: (cost: number) => (zh ? `已加回 ${cost} 颗星` : `Added ${cost} ${cost === 1 ? 'star' : 'stars'} back.`),
+    deductionItemAdded: zh ? '事项已添加' : 'Item added.',
+    deductionItemUpdated: zh ? '已保存' : 'Changes saved.',
+    deductionItemArchived: zh ? '事项已归档' : 'Item archived.',
+    todayDeductions: zh ? '今天被扣的星星' : 'Stars taken today',
+    earlierDeductions: zh ? '更早的记录' : 'Earlier',
+    earlierHint: zh
+      ? '这些是之前的记录。星星会在每天 0 点清零，记录会留下来。'
+      : 'These happened on earlier days. Today’s stars start fresh at midnight. The records stay.',
+    bannerDeduct: (name: string, count: number, total: number) =>
+      zh
+        ? `因为「${name}」，被扣了 ${count} 颗星。现在还有 ${total} 颗星。`
+        : `${count === 1 ? '1 star was taken away' : `${count} stars were taken away`} for “${name}.” You now have ${stars(total)}.`,
+    bannerUndo: (count: number, total: number) =>
+      zh
+        ? `${count} 颗星已经加回来了。现在有 ${total} 颗星。`
+        : `${count === 1 ? '1 star was added back' : `${count} stars were added back`}. You now have ${stars(total)}.`,
+    dismissBanner: zh ? '知道了' : 'Got it',
+    notePrefix: (note: string) => (zh ? `家长留言：${note}` : `Note: ${note}`),
+    starsAddedBack: zh ? '星星已加回' : 'Stars added back',
+    yesterdayTime: (time: string) => (zh ? `昨天 ${time}` : `Yesterday ${time}`),
+    logDeducted: (name: string, cost: number) => (zh ? `因「${name}」扣除 ${cost} 星` : `Deducted ${cost} ${cost === 1 ? 'star' : 'stars'} for “${name}”.`),
+    logDeductionUndone: (name: string, cost: number) =>
+      zh ? `撤销扣分「${name}」，加回 ${cost} 星` : `Undid deduction “${name}”, added back ${cost} ${cost === 1 ? 'star' : 'stars'}.`,
+    logDeductionItemAdded: (name: string, cost: number) =>
+      zh ? `新增扣分事项「${name}」（默认 −${cost} 星）` : `Added deduct item “${name}” (default −${cost} ${cost === 1 ? 'star' : 'stars'}).`,
+    logDeductionItemUpdated: (name: string, cost: number) =>
+      zh ? `编辑扣分事项「${name}」（默认 −${cost} 星）` : `Edited deduct item “${name}” (default −${cost} ${cost === 1 ? 'star' : 'stars'}).`,
+    logDeductionItemArchived: (name: string) => (zh ? `归档扣分事项「${name}」` : `Archived deduct item “${name}”.`),
   };
 }
 
